@@ -14,12 +14,151 @@
     "Other"
   ],
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onCommand:easycode.configureProvider",
+    "onCommand:easycode.testProvider",
+    "onCommand:easycode.showStatus"
+  ],
   "contributes": {
-    "commands": []
+    "commands": [
+      {
+        "command": "easycode.configureProvider",
+        "title": "easycode: Configure Provider"
+      },
+      {
+        "command": "easycode.testProvider",
+        "title": "easycode: Test Provider"
+      },
+      {
+        "command": "easycode.showStatus",
+        "title": "easycode: Show Provider Status"
+      }
+    ],
+    "configuration": {
+      "title": "easycode",
+      "properties": {
+        "easycode.providers": {
+          "type": "array",
+          "default": [],
+          "description": "Provider configurations. API keys are never stored here; they live in VS Code SecretStorage.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "baseUrl",
+              "models",
+              "requiresApiKey"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Unique provider id (letters, digits, dot, dash, underscore)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "anthropic",
+                  "gemini"
+                ],
+                "description": "API protocol. Local servers (Ollama, LM Studio, Unsloth) use openai-compatible."
+              },
+              "label": {
+                "type": "string",
+                "description": "Display name shown in the UI."
+              },
+              "baseUrl": {
+                "type": "string",
+                "description": "API base URL without a trailing slash."
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Model ids available from this provider."
+              },
+              "requiresApiKey": {
+                "type": "boolean",
+                "description": "Whether this provider needs an API key (stored in SecretStorage)."
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra HTTP headers sent with every request. Never put API keys here."
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "description": "Disabled providers are skipped during role routing."
+              }
+            }
+          }
+        },
+        "easycode.roles": {
+          "type": "object",
+          "default": {},
+          "description": "Role-to-model assignments. Each role maps to a primary model and an ordered fallback chain, e.g. { \"coder\": { \"primary\": { \"providerId\": \"deepseek\", \"model\": \"deepseek-chat\" }, \"fallbacks\": [ { \"providerId\": \"ollama\", \"model\": \"llama3.1\" } ] } }.",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "primary"
+            ],
+            "properties": {
+              "primary": {
+                "type": "object",
+                "required": [
+                  "providerId",
+                  "model"
+                ],
+                "properties": {
+                  "providerId": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  }
+                },
+                "description": "First provider/model tried for this role."
+              },
+              "fallbacks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "providerId",
+                    "model"
+                  ],
+                  "properties": {
+                    "providerId": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "description": "Ordered fallbacks tried on retryable errors (429, 5xx, network, auth)."
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "typecheck": "tsc -p ./ --noEmit",
     "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.5.4",
+    "vitest": "^3.0.0"
   }
 }

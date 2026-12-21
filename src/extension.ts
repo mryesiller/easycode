@@ -1,9 +1,225 @@
 import * as vscode from "vscode";
+import {
+  PROVIDER_KINDS,
+  PROVIDER_PRESETS,
+  ProviderConfig,
+  ProviderKind,
+  ProviderRegistryImpl,
+  ProviderRouter,
+  SecretManager,
+  isValidProviderId,
+  registerBuiltInProviders,
+} from "./providers";
 
-export function activate(_context: vscode.ExtensionContext): void {
-  // easycode: commands, views and the API-based agent engine are registered here.
+export function activate(context: vscode.ExtensionContext): void {
+  const registry = new ProviderRegistryImpl();
+  registerBuiltInProviders(registry);
+  const secrets = new SecretManager(context.secrets);
+  const router = new ProviderRouter({ registry, secrets });
+
+  const reloadSettings = (): void => {
+    try {
+      router.loadFromSettings(vscode.workspace.getConfiguration("easycode"));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      void vscode.window.showWarningMessage(`easycode: invalid configuration — ${message}`);
+    }
+  };
+  reloadSettings();
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("easycode")) reloadSettings();
+    }),
+    vscode.commands.registerCommand("easycode.configureProvider", () =>
+      configureProvider(secrets),
+    ),
+    vscode.commands.registerCommand("easycode.testProvider", () => testProvider(router)),
+    vscode.commands.registerCommand("easycode.showStatus", () => showStatus(router, secrets)),
+  );
 }
 
 export function deactivate(): void {
   // Cleanup on shutdown.
+}
+
+interface ProviderDraft {
+  id: string;
+  kind: ProviderKind;
+  label: string;
+  defaultBaseUrl: string;
+  defaultModels: string;
+  requiresApiKey: boolean;
+}
+
+async function pickDraft(): Promise<ProviderDraft | undefined> {
+  const items: vscode.QuickPickItem[] = PROVIDER_PRESETS.map((p) => ({
+    label: p.label,
+    description: p.id,
+    detail: `${p.kind} — ${p.baseUrl}`,
+  }));
+  items.push({
+    label: "Custom provider…",
+    description: "custom",
+    detail: "Define your own OpenAI-compatible, Anthropic or Gemini endpoint",
+  });
+  const pick = await vscode.window.showQuickPick(items, {
+    placeHolder: "Select a provider preset",
+  });
+  if (!pick) return undefined;
+
+  if (pick.description !== "custom") {
+    const preset = PROVIDER_PRESETS.find((p) => p.id === pick.description);
+    if (!preset) return undefined;
+    return {
+      id: preset.id,
+      kind: preset.kind,
+      label: preset.label,
+      defaultBaseUrl: preset.baseUrl,
+      defaultModels: preset.models.join(", "),
+      requiresApiKey: preset.requiresApiKey,
+    };
+  }
+
+  const id = await vscode.window.showInputBox({
+    prompt: "Provider id (letters, digits, dot, dash, underscore)",
+    validateInput: (v) => (isValidProviderId(v) ? undefined : "Invalid provider id"),
+  });
+  if (!id) return undefined;
+  const kind = await vscode.window.showQuickPick([...PROVIDER_KINDS], {
+    placeHolder: "Provider API kind",
+  });
+  if (!kind) return undefined;
+  const label = await vscode.window.showInputBox({
+    prompt: "Display label",
+    value: id,
+  });
+  if (label === undefined) return undefined;
+  const requiresKey = await vscode.window.showQuickPick(["Yes", "No"], {
+    placeHolder: "Does this provider require an API key?",
+  });
+  if (!requiresKey) return undefined;
+  return {
+    id,
+    kind: kind as ProviderKind,
+    label: label || id,
+    defaultBaseUrl: "",
+    defaultModels: "",
+    requiresApiKey: requiresKey === "Yes",
+  };
+}
+
+async function configureProvider(secrets: SecretManager): Promise<void> {
+  const draft = await pickDraft();
+  if (!draft) return;
+
+  const baseUrl = await vscode.window.showInputBox({
+    prompt: "Base URL",
+    value: draft.defaultBaseUrl,
+    validateInput: (v) =>
+      /^https?:\/\/\S+/.test(v.trim()) ? undefined : "Enter an http(s) URL",
+  });
+  if (baseUrl === undefined) return;
+  const modelsInput = await vscode.window.showInputBox({
+    prompt: "Model ids (comma-separated)",
+    value: draft.defaultModels,
+  });
+  if (modelsInput === undefined) return;
+  const models = modelsInput
+    .split(",")
+    .map((m) => m.trim())
+    .filter((m) => m.length > 0);
+
+  const apiKey = await vscode.window.showInputBox({
+    prompt: draft.requiresApiKey
+      ? "API key (stored in VS Code SecretStorage, never in settings)"
+      : "API key (optional; stored in SecretStorage, leave empty to skip)",
+    password: true,
+    ignoreFocusOut: true,
+  });
+  if (apiKey === undefined) return;
+
+  const config: ProviderConfig = {
+    id: draft.id,
+    kind: draft.kind,
+    label: draft.label,
+    baseUrl: baseUrl.trim(),
+    models,
+    requiresApiKey: draft.requiresApiKey,
+  };
+
+  const cfg = vscode.workspace.getConfiguration("easycode");
+  const existingRaw = cfg.get<unknown>("providers");
+  const existing = Array.isArray(existingRaw) ? existingRaw : [];
+  const next = [
+    ...existing.filter(
+      (p: unknown) =>
+        !(typeof p === "object" && p !== null && (p as { id?: unknown }).id === draft.id),
+    ),
+    config,
+  ];
+  await cfg.update("providers", next, vscode.ConfigurationTarget.Global);
+
+  if (apiKey) {
+    await secrets.setApiKey(draft.id, apiKey);
+  }
+  const keyNote = apiKey
+    ? " (API key stored securely)"
+    : draft.requiresApiKey
+      ? " — no API key stored yet"
+      : "";
+  void vscode.window.showInformationMessage(
+    `easycode: provider "${draft.label}" saved${keyNote}.`,
+  );
+}
+
+async function testProvider(router: ProviderRouter): Promise<void> {
+  const providers = router.listProviders();
+  if (providers.length === 0) {
+    void vscode.window.showInformationMessage(
+      "easycode: no providers configured. Run 'easycode: Configure Provider' first.",
+    );
+    return;
+  }
+  const pick = await vscode.window.showQuickPick(
+    providers.map((p) => ({ label: p.label, description: p.id })),
+    { placeHolder: "Select a provider to test" },
+  );
+  if (!pick) return;
+  const result = await router.testProvider(pick.description);
+  if (result.ok) {
+    void vscode.window.showInformationMessage(
+      `easycode: ${pick.label} OK (${result.latencyMs} ms) — ${result.message}`,
+    );
+  } else {
+    void vscode.window.showErrorMessage(
+      `easycode: ${pick.label} connection failed — ${result.message}`,
+    );
+  }
+}
+
+async function showStatus(router: ProviderRouter, secrets: SecretManager): Promise<void> {
+  const providers = router.listProviders();
+  if (providers.length === 0) {
+    void vscode.window.showInformationMessage(
+      "easycode: no providers configured. Run 'easycode: Configure Provider' first.",
+    );
+    return;
+  }
+  const items: vscode.QuickPickItem[] = [];
+  for (const p of providers) {
+    const keyStored = await secrets.hasApiKey(p.id);
+    items.push({
+      label: `${p.label} (${p.id})`,
+      description: `${p.kind}${p.enabled === false ? " — disabled" : ""}`,
+      detail: keyStored
+        ? "API key stored in SecretStorage"
+        : p.requiresApiKey
+          ? "No API key stored"
+          : "No API key required",
+    });
+  }
+  await vscode.window.showQuickPick(items, {
+    placeHolder: "Configured providers (API keys are never shown)",
+  });
 }
