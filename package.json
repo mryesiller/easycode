@@ -17,7 +17,8 @@
   "activationEvents": [
     "onCommand:easycode.configureProvider",
     "onCommand:easycode.testProvider",
-    "onCommand:easycode.showStatus"
+    "onCommand:easycode.showStatus",
+    "onCommand:easycode.inspectContext"
   ],
   "contributes": {
     "commands": [
@@ -32,6 +33,10 @@
       {
         "command": "easycode.showStatus",
         "title": "easycode: Show Provider Status"
+      },
+      {
+        "command": "easycode.inspectContext",
+        "title": "easycode: Inspect Project Context"
       }
     ],
     "configuration": {

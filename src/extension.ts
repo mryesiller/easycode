@@ -10,12 +10,15 @@ import {
   isValidProviderId,
   registerBuiltInProviders,
 } from "./providers";
+import { ContextRegistry, ContextRegistryImpl, buildProjectContext } from "./core/context";
 
 export function activate(context: vscode.ExtensionContext): void {
   const registry = new ProviderRegistryImpl();
   registerBuiltInProviders(registry);
   const secrets = new SecretManager(context.secrets);
   const router = new ProviderRouter({ registry, secrets });
+  const contextRegistry = new ContextRegistryImpl();
+  const output = vscode.window.createOutputChannel("easycode");
 
   const reloadSettings = (): void => {
     try {
@@ -28,6 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
   reloadSettings();
 
   context.subscriptions.push(
+    output,
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("easycode")) reloadSettings();
     }),
@@ -36,6 +40,9 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand("easycode.testProvider", () => testProvider(router)),
     vscode.commands.registerCommand("easycode.showStatus", () => showStatus(router, secrets)),
+    vscode.commands.registerCommand("easycode.inspectContext", () =>
+      inspectContext(contextRegistry, output),
+    ),
   );
 }
 
@@ -222,4 +229,46 @@ async function showStatus(router: ProviderRouter, secrets: SecretManager): Promi
   await vscode.window.showQuickPick(items, {
     placeHolder: "Configured providers (API keys are never shown)",
   });
+}
+
+async function inspectContext(
+  registry: ContextRegistry,
+  output: vscode.OutputChannel,
+): Promise<void> {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!folder) {
+    void vscode.window.showInformationMessage(
+      "easycode: open a workspace folder to inspect its project context.",
+    );
+    return;
+  }
+  try {
+    const ctx = await buildProjectContext({ workspaceRoot: folder.uri.fsPath, registry });
+    const { environment } = ctx;
+    const git = environment.git;
+    const gitLine = git.isRepo
+      ? `branch ${git.branch ?? "(detached)"}${git.headSha ? ` @ ${git.headSha}` : ""}`
+      : "not a repository";
+    const lines = [
+      `easycode context inspection — ${environment.workspaceRoot}`,
+      `OS: ${environment.os} (${environment.arch})`,
+      `Node: ${environment.nodeVersion}`,
+      `Shell: ${environment.shell ?? "(unknown)"}`,
+      `Package manager: ${environment.packageManager}`,
+      `Git: ${gitLine}`,
+      `Rules (${ctx.rules.length}):`,
+      ...ctx.rules.map(
+        (r) =>
+          `  ${r.relativePath} — ${r.content.length} chars${r.truncated ? " (truncated)" : ""}`,
+      ),
+      `Extra sections: ${ctx.extraSections.length}`,
+      `Rendered system prompt: ${ctx.renderedSystemPrompt.length} chars`,
+    ];
+    output.clear();
+    for (const line of lines) output.appendLine(line);
+    output.show(true);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    void vscode.window.showErrorMessage(`easycode: context inspection failed — ${message}`);
+  }
 }
