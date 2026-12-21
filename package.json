@@ -1,0 +1,25 @@
+{
+  "name": "easycode",
+  "displayName": "easycode",
+  "description": "Project-based multi-agent coding: agent teams, swarm subagents, split terminals and bring-your-own models.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "author": "Göksel Yeşiller",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": []
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "vitest run"
+  }
+}
