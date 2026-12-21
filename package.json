@@ -18,7 +18,8 @@
     "onCommand:easycode.configureProvider",
     "onCommand:easycode.testProvider",
     "onCommand:easycode.showStatus",
-    "onCommand:easycode.inspectContext"
+    "onCommand:easycode.inspectContext",
+    "onCommand:easycode.killAllAgents"
   ],
   "contributes": {
     "commands": [
@@ -37,6 +38,10 @@
       {
         "command": "easycode.inspectContext",
         "title": "easycode: Inspect Project Context"
+      },
+      {
+        "command": "easycode.killAllAgents",
+        "title": "easycode: Stop All Agents (Kill Switch)"
       }
     ],
     "configuration": {

@@ -11,8 +11,13 @@ import {
   registerBuiltInProviders,
 } from "./providers";
 import { ContextRegistry, ContextRegistryImpl, buildProjectContext } from "./core/context";
+import { KillSwitch } from "./core/agent";
+
+let activeKillSwitch: KillSwitch | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
+  const killSwitch = new KillSwitch();
+  activeKillSwitch = killSwitch;
   const registry = new ProviderRegistryImpl();
   registerBuiltInProviders(registry);
   const secrets = new SecretManager(context.secrets);
@@ -43,11 +48,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("easycode.inspectContext", () =>
       inspectContext(contextRegistry, output),
     ),
+    vscode.commands.registerCommand("easycode.killAllAgents", () => {
+      const stopped = killSwitch.abortAll();
+      void vscode.window.showInformationMessage(`easycode: stopped ${stopped} agent run(s).`);
+    }),
   );
 }
 
 export function deactivate(): void {
-  // Cleanup on shutdown.
+  activeKillSwitch?.abortAll();
+  activeKillSwitch = undefined;
 }
 
 interface ProviderDraft {
