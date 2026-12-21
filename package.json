@@ -19,6 +19,7 @@
     "onCommand:easycode.testProvider",
     "onCommand:easycode.showStatus",
     "onCommand:easycode.inspectContext",
+    "onCommand:easycode.listAgents",
     "onCommand:easycode.killAllAgents"
   ],
   "contributes": {
@@ -38,6 +39,10 @@
       {
         "command": "easycode.inspectContext",
         "title": "easycode: Inspect Project Context"
+      },
+      {
+        "command": "easycode.listAgents",
+        "title": "easycode: List Project Agents"
       },
       {
         "command": "easycode.killAllAgents",

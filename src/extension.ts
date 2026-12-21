@@ -12,6 +12,7 @@ import {
 } from "./providers";
 import { ContextRegistry, ContextRegistryImpl, buildProjectContext } from "./core/context";
 import { KillSwitch } from "./core/agent";
+import { DEFAULT_MAX_CONVERSATION_HOPS, defaultTeam, loadTeam } from "./core/orchestrator";
 
 let activeKillSwitch: KillSwitch | undefined;
 
@@ -48,6 +49,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("easycode.inspectContext", () =>
       inspectContext(contextRegistry, output),
     ),
+    vscode.commands.registerCommand("easycode.listAgents", () => listAgents(output)),
     vscode.commands.registerCommand("easycode.killAllAgents", () => {
       const stopped = killSwitch.abortAll();
       void vscode.window.showInformationMessage(`easycode: stopped ${stopped} agent run(s).`);
@@ -280,5 +282,53 @@ async function inspectContext(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     void vscode.window.showErrorMessage(`easycode: context inspection failed — ${message}`);
+  }
+}
+
+async function listAgents(output: vscode.OutputChannel): Promise<void> {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  try {
+    const loaded = folder
+      ? await loadTeam(folder.uri.fsPath)
+      : { team: defaultTeam(), source: "default" as const, warnings: [] };
+    const { team, source, warnings } = loaded;
+    const defaultAgentId =
+      team.defaultAgentId ?? team.agents.find((a) => a.enabled !== false)?.id ?? "(none)";
+    const lines = [
+      "easycode project agents",
+      `Source: ${source}${folder ? "" : " (no workspace folder open; built-in defaults)"}`,
+      `Default agent: ${defaultAgentId}`,
+      `Max conversation hops: ${team.maxConversationHops ?? DEFAULT_MAX_CONVERSATION_HOPS}`,
+      ...warnings.map((w) => `Warning: ${w}`),
+      `Agents (${team.agents.length}):`,
+    ];
+    for (const agent of team.agents) {
+      const model = agent.model ? `${agent.model.providerId}/${agent.model.model}` : "(settings)";
+      const fallbacks =
+        agent.fallbacks && agent.fallbacks.length > 0
+          ? agent.fallbacks.map((f) => `${f.providerId}/${f.model}`).join(", ")
+          : "(none)";
+      const allowedTools =
+        agent.allowedTools && agent.allowedTools.length > 0
+          ? agent.allowedTools.join(", ")
+          : "(all)";
+      lines.push(
+        `  ${agent.id} — ${agent.name}`,
+        `    role: ${agent.role}`,
+        `    model: ${model}`,
+        `    fallbacks: ${fallbacks}`,
+        `    allowedTools: ${allowedTools}`,
+        `    enabled: ${agent.enabled !== false}`,
+      );
+    }
+    output.clear();
+    for (const line of lines) output.appendLine(line);
+    output.show(true);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    output.clear();
+    output.appendLine(`easycode: failed to load project agents — ${message}`);
+    output.show(true);
+    void vscode.window.showErrorMessage(`easycode: failed to load project agents — ${message}`);
   }
 }
